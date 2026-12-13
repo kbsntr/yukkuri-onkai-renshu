@@ -144,15 +144,20 @@ return ctx;
 function playTone(){
 if(dead||recording||toneOn)return;
 var c=getCtx(),f=freqOf(step),t=c.currentTime;
-var g=c.createGain(),o1=c.createOscillator(),o2=c.createOscillator(),g2=c.createGain();
-o1.type='sine';o1.frequency.value=f;
-o2.type='sine';o2.frequency.value=f*2;g2.gain.value=0.25;
+var g=c.createGain(),comp=c.createDynamicsCompressor();
+comp.threshold.value=-12;comp.knee.value=6;comp.ratio.value=12;comp.attack.value=0.003;comp.release.value=0.2;
 g.gain.setValueAtTime(0,t);
-g.gain.linearRampToValueAtTime(0.8,t+0.08);
-g.gain.setValueAtTime(0.8,t+2.3);
+g.gain.linearRampToValueAtTime(0.9,t+0.08);
+g.gain.setValueAtTime(0.9,t+2.3);
 g.gain.linearRampToValueAtTime(0,t+2.5);
-o1.connect(g);o2.connect(g2);g2.connect(g);g.connect(c.destination);
-o1.start(t);o2.start(t);o1.stop(t+2.55);o2.stop(t+2.55);
+g.connect(comp);comp.connect(c.destination);
+var rel=[1,0.6,0.4,0.25],o1=null;
+for(var k=0;k<rel.length;k++){
+var o=c.createOscillator(),og=c.createGain();
+o.type='sine';o.frequency.value=f*(k+1);og.gain.value=rel[k];
+o.connect(og);og.connect(g);o.start(t);o.stop(t+2.55);
+if(k===0)o1=o;
+}
 toneOn=true;$('btnTone').disabled=true;$('btnTone').textContent='🔊 再生中…';$('btnRec').disabled=true;
 o1.onended=function(){
 toneOn=false;$('btnTone').textContent='🔊 基準音を聞く';
