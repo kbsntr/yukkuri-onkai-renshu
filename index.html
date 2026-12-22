@@ -44,6 +44,10 @@ button:disabled{opacity:.4;cursor:default}
 <body>
 <div class="app">
 <div id="fatal"></div>
+<div class="row">
+<button id="btnModeScale" class="sm">🎵 音階練習</button>
+<button id="btnModeSong" class="sub sm">🎤 歌唱練習</button>
+</div>
 <div class="head">
 <div><div class="step" id="stepLabel">ステップ 1/19</div><div class="note" id="noteName">A2</div></div>
 <div class="freq"><div id="dirLabel">↑ 上行</div><div id="freqLabel">基準音 110.00 Hz</div></div>
@@ -61,10 +65,10 @@ button:disabled{opacity:.4;cursor:default}
 <div class="chart"><canvas id="cv"></canvas></div>
 <div class="res">
 <div class="stats">
-<div>平均のずれ<b id="sMean">--</b></div>
-<div>ばらつき(SD)<b id="sSd">--</b></div>
-<div>±25内<b id="sRatio">--</b></div>
-<div>声の長さ<b id="sLen">--</b></div>
+<div><span id="lMean">平均のずれ</span><b id="sMean">--</b></div>
+<div><span id="lSd">ばらつき(SD)</span><b id="sSd">--</b></div>
+<div><span id="lRatio">±25内</span><b id="sRatio">--</b></div>
+<div><span id="lLen">声の長さ</span><b id="sLen">--</b></div>
 </div>
 <div id="comment"></div>
 <div id="best"></div>
@@ -106,6 +110,13 @@ var step=0,recording=false,toneOn=false,dead=false;
 var ctx=null,stream=null,src=null,an=null,buf=null,rec=null,chunks=[];
 var trace=[],vals=[],voiced=0,t0=0,lastT=0,raf=0,audioURL=null,audioEl=null,autoStop=0;
 var memStore={};
+var mode='scale';
+var SKEY='yukkuriSong_v1';
+var songTrace=[],songVals=[],songStore={};
+var NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function midiName(m){return NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);}
+function loadSong(){try{var s2=window.localStorage.getItem(SKEY);if(s2)return JSON.parse(s2);}catch(e){}return JSON.parse(JSON.stringify(songStore));}
+function saveSong(o){songStore=JSON.parse(JSON.stringify(o));try{window.localStorage.setItem(SKEY,JSON.stringify(o));}catch(e){}}
 
 /* ---------- 保存 ---------- */
 function loadAll(){
@@ -225,9 +236,10 @@ clearResult();
 recording=true;
 $('btnRec').textContent='■ 録音停止';
 $('btnTone').disabled=true;$('btnNext').disabled=true;$('btnPrev').disabled=true;
-$('hint').textContent='基準音に合わせて、ゆっくり声を伸ばしましょう';
+$('hint').textContent=mode==='song'?'歌いましょう。止めるときは録音停止を押してください':'基準音に合わせて、ゆっくり声を伸ばしましょう';
 t0=performance.now();var prev=t0;
 var ref=freqOf(step),lastRun=0;
+songTrace=[];songVals=[];
 function loop(now){
 if(!recording)return;
 raf=requestAnimationFrame(loop);
@@ -235,14 +247,23 @@ if(now-lastRun<40)return;
 var dt=Math.min((now-prev)/1000,0.1);prev=now;lastRun=now;
 an.getFloatTimeDomainData(buf);
 var f=detect(buf,c.sampleRate),cents=null;
-if(f){var cc=1200*Math.log2(f/ref);if(Math.abs(cc)<=600)cents=cc;}
 var t=(now-t0)/1000;lastT=t;
+if(mode==='song'){
+var mf=null;
+if(f){mf=69+12*Math.log2(f/440);var nr=Math.round(mf);cents=(mf-nr)*100;}
+songTrace.push({t:t,mf:mf});
+if(cents!==null){voiced+=dt;songVals.push({mf:mf,c:cents});}
+if(mf!==null)$('noteName').textContent=midiName(Math.round(mf));
+showLive(cents);drawSongChart();
+}else{
+if(f){var cc=1200*Math.log2(f/ref);if(Math.abs(cc)<=600)cents=cc;}
 trace.push({t:t,c:cents});
 if(cents!==null){voiced+=dt;vals.push(cents);}
 showLive(cents);drawChart();
 }
+}
 raf=requestAnimationFrame(loop);
-autoStop=setTimeout(function(){if(recording)stopRec();},30000);
+autoStop=setTimeout(function(){if(recording)stopRec();},mode==='song'?60000:30000);
 }).catch(function(e){
 var m='マイクを使用できません。';
 if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError'))m+='マイクの使用が許可されていません。ブラウザの設定で許可してください。Googleサイトの埋め込み内では許可されない場合があるため、その場合は公開ページを別タブで開くか、このHTMLを直接開いてください。';
@@ -259,8 +280,10 @@ try{if(rec&&rec.state!=='inactive')rec.stop();}catch(e){}
 releaseStream();
 $('btnRec').textContent='● 録り直す';
 $('btnTone').disabled=false;$('btnNext').disabled=false;$('btnPrev').disabled=false;
-showLive(null);drawChart();
-finishAttempt();
+if(mode==='song'){$('btnTone').disabled=true;$('btnNext').disabled=true;$('btnPrev').disabled=true;$('noteName').textContent='—';}
+showLive(null);
+if(mode==='song'){drawSongChart();finishSong();}
+else{drawChart();finishAttempt();}
 }
 
 /* ---------- 結果 ---------- */
@@ -304,6 +327,52 @@ all[step]={mean:r.mean,sd:r.sd,ratio:r.ratio,len:r.len,time:Date.now()};
 saveAll(all);
 }
 showBest();
+}
+function finishSong(){
+var n=songVals.length;
+if(n<10||voiced<2){
+$('comment').textContent='声が短い、または音程を検出できませんでした。20秒ほど、はっきり歌ってみましょう。';
+return;
+}
+var mfs=songVals.map(function(v){return v.mf;}).sort(function(a,b){return a-b;});
+var low=mfs[0],high=mfs[mfs.length-1],med=mfs[Math.floor(n/2)];
+var inr=0,i;for(i=0;i<n;i++){if(Math.abs(songVals[i].c)<=25)inr++;}
+var ratio=inr/n;
+$('sMean').textContent=midiName(Math.round(low));
+$('sSd').textContent=midiName(Math.round(high));
+$('sRatio').textContent=Math.round(ratio*100)+'%';
+$('sLen').textContent=voiced.toFixed(1)+'秒';
+$('comment').textContent='中心の音は '+midiName(Math.round(med))+'、音域は '+(Math.round(high-low))+' 半音です。前回（12/8）の歌唱音域は約113〜262Hz（A2〜C4）でした。';
+var d=new Date(),ds=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate();
+var all=loadSong();if(!all.list)all.list=[];
+all.list.push({date:ds,low:midiName(Math.round(low)),high:midiName(Math.round(high)),width:Math.round(high-low),med:midiName(Math.round(med)),ratio:Math.round(ratio*100),len:Math.round(voiced*10)/10});
+saveSong(all);
+$('best').textContent='歌唱の結果を保存しました。転記用まとめから送れます';
+}
+function drawSongChart(){
+var r=cv.getBoundingClientRect(),w=r.width,h=r.height,i;
+g2d.clearRect(0,0,w,h);
+var vs=songTrace.filter(function(p){return p.mf!==null;});
+g2d.fillStyle='#777';g2d.font='10px sans-serif';
+if(vs.length<2){g2d.fillText('歌うと音程の軌跡が出ます',6,14);return;}
+var mn=1e9,mx=-1e9;
+for(i=0;i<vs.length;i++){if(vs[i].mf<mn)mn=vs[i].mf;if(vs[i].mf>mx)mx=vs[i].mf;}
+mn=Math.floor(mn)-1;mx=Math.ceil(mx)+1;if(mx-mn<12){var c0=(mx+mn)/2;mn=Math.floor(c0-6);mx=mn+12;}
+function Y(m){return h-4-(m-mn)/(mx-mn)*(h-10);}
+g2d.strokeStyle='#ddd';g2d.lineWidth=1;
+for(var m=mn;m<=mx;m++){g2d.beginPath();g2d.moveTo(0,Y(m));g2d.lineTo(w,Y(m));g2d.stroke();}
+g2d.fillStyle='#777';
+g2d.fillText(midiName(mx),2,10);g2d.fillText(midiName(mn),2,h-3);
+var T=Math.max(8,lastT);
+g2d.strokeStyle='#1d3b8b';g2d.lineWidth=2;g2d.lineJoin='round';
+var open=false;g2d.beginPath();
+for(i=0;i<songTrace.length;i++){
+var p=songTrace[i],x=p.t/T*(w-4)+2;
+if(p.mf===null){open=false;continue;}
+if(!open){g2d.moveTo(x,Y(p.mf));open=true;}else g2d.lineTo(x,Y(p.mf));
+}
+g2d.stroke();
+g2d.fillStyle='#777';g2d.textAlign='right';g2d.fillText(T.toFixed(0)+'秒',w-3,h-3);g2d.textAlign='left';
 }
 function showBest(){
 var o=loadAll()[step];
@@ -385,6 +454,15 @@ for(i=0;i<N;i++){
 var o=all[i],h=(i+1)+'/'+N+' '+NAMES[SEQ[i]]+' '+freqOf(i).toFixed(1)+'Hz：';
 L.push(o?h+fmt(o.mean)+' / '+o.sd.toFixed(1)+' / '+Math.round(o.ratio*100)+'% / '+o.len.toFixed(1)+'秒':h+'未録音');
 }
+var sg=loadSong();
+if(sg.list&&sg.list.length){
+L.push('【歌唱練習】');
+L.push('日付\t最低音\t最高音\t音域(半音)\t中心音\t±25内%\t声の長さ秒');
+for(i=0;i<sg.list.length;i++){
+var g=sg.list[i];
+L.push(g.date+'\t'+g.low+'\t'+g.high+'\t'+g.width+'\t'+g.med+'\t'+g.ratio+'\t'+g.len);
+}
+}
 return L.join('\n');
 }
 function openPanel(){
@@ -403,6 +481,35 @@ navigator.clipboard.writeText(txt).then(function(){$('msg').textContent='コピ�
 }else fb();
 }
 
+/* ---------- モード切替 ---------- */
+function setMode(m){
+if(recording||dead)return;
+mode=m;
+$('btnModeScale').className=(m==='scale'?'sm':'sub sm');
+$('btnModeSong').className=(m==='song'?'sm':'sub sm');
+clearResult();$('best').textContent='';
+trace=[];vals=[];songTrace=[];songVals=[];voiced=0;lastT=0;
+if(m==='song'){
+$('stepLabel').textContent='歌唱練習';
+$('noteName').textContent='—';
+$('dirLabel').textContent='好きな曲のサビを';
+$('freqLabel').textContent='20〜30秒が目安';
+$('btnTone').disabled=true;$('btnNext').disabled=true;$('btnPrev').disabled=true;
+$('btnRec').textContent='● 録音開始';
+$('hint').textContent='録音開始を押して、好きな曲のサビを20〜30秒歌いましょう';
+$('lMean').textContent='最低音';$('lSd').textContent='最高音';
+$('lRatio').textContent='±25内';$('lLen').textContent='声の長さ';
+showLive(null);drawSongChart();
+}else{
+$('btnTone').disabled=false;
+$('lMean').textContent='平均のずれ';$('lSd').textContent='ばらつき(SD)';
+$('lRatio').textContent='±25内';$('lLen').textContent='声の長さ';
+render();
+}
+}
+$('btnModeScale').onclick=function(){setMode('scale');};
+$('btnModeSong').onclick=function(){setMode('song');};
+
 /* ---------- イベント ---------- */
 $('btnTone').onclick=playTone;
 $('btnRec').onclick=function(){recording?stopRec():startRec();};
@@ -419,7 +526,7 @@ $('btnCopy').onclick=copyText;
 $('btnClear').onclick=function(){
 var b=$('btnClear');
 if(b.textContent==='結果を消去'){b.textContent='もう一度押すと全消去';return;}
-saveAll({});$('sumText').value=summaryText();b.textContent='結果を消去';$('msg').textContent='消去しました';showBest();
+saveAll({});saveSong({});$('sumText').value=summaryText();b.textContent='結果を消去';$('msg').textContent='消去しました';showBest();
 };
 window.addEventListener('resize',resizeCv);
 
