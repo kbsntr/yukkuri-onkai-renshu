@@ -48,10 +48,12 @@ button:disabled{opacity:.4;cursor:default}
 <button id="btnModeScale" class="sm">🎵 音階練習</button>
 <button id="btnModeSong" class="sub sm">🎤 歌唱練習</button>
 </div>
-<div class="row" id="octRow">
-<button id="btnOctDown" class="sub sm">−1オクターブ</button>
-<button id="btnOctNorm" class="sm">通常</button>
-<button id="btnOctUp" class="sub sm">＋1オクターブ</button>
+<div class="row" id="octRow" style="flex-wrap:wrap">
+<button id="btnOctM1" class="sub sm">A1〜C3</button>
+<button id="btnOctNorm" class="sm">A2〜C4</button>
+<button id="btnOctP1" class="sub sm">A3〜C5</button>
+<button id="btnOctP2" class="sub sm">A4〜C6</button>
+<button id="btnOctP3" class="sub sm">A5〜C7</button>
 </div>
 <div class="head">
 <div><div class="step" id="stepLabel">ステップ 1/19</div><div class="note" id="noteName">A2</div></div>
@@ -108,7 +110,7 @@ var SEQ=[0,1,2,3,4,5,6,7,8,9,8,7,6,5,4,3,2,1,0];
 var N=SEQ.length;
 var KEY='yukkuriScale_v1';
 var octShift=0;
-function keyFor(sh){return sh===0?KEY:KEY+(sh<0?'_m1':'_p1');}
+function keyFor(sh){return sh===0?KEY:KEY+(sh<0?'_m'+(-sh):'_p'+sh);}
 function freqOf(i,sh){var s=(sh===undefined?octShift:sh);return 440*Math.pow(2,(MIDI[SEQ[i]]+12*s-69)/12);}
 function $(id){return document.getElementById(id);}
 function fmt(v){return (v>=0?'+':'')+v.toFixed(1);}
@@ -137,7 +139,7 @@ memStore[k]=JSON.parse(JSON.stringify(o));
 try{window.localStorage.setItem(k,JSON.stringify(o));}catch(e){}
 }
 function clearScales(){
-[-1,0,1].forEach(function(sh){
+[-1,0,1,2,3].forEach(function(sh){
 var k=keyFor(sh);memStore[k]={};
 try{window.localStorage.setItem(k,'{}');}catch(e){}
 });
@@ -197,7 +199,7 @@ var n=b.length,i,l,rms=0;
 for(i=0;i<n;i++)rms+=b[i]*b[i];
 rms=Math.sqrt(rms/n);
 if(rms<0.01)return null;
-var minL=Math.floor(sr/650),maxL=Math.min(Math.floor(sr/50),(n>>1)-2);
+var minL=Math.floor(sr/2200),maxL=Math.min(Math.floor(sr/50),(n>>1)-2);
 var W=n-maxL-2,ns=new Float32Array(maxL+3);
 for(l=minL-1;l<=maxL+1;l++){
 var acf=0,m=0;
@@ -465,8 +467,8 @@ function summaryText(){
 var L=[],d=new Date(),i;
 L.push(''+d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate());
 L.push('ステップ／音名／基準Hz／平均ずれ(c)／SD(c)／±25内／声の長さ');
-var octLabels={'-1':'【−1オクターブ（A1〜C3）】','0':'【通常（A2〜C4）】','1':'【＋1オクターブ（A3〜C5）】'};
-[-1,0,1].forEach(function(sh){
+var octLabels={'-1':'【A1〜C3】','0':'【A2〜C4】','1':'【A3〜C5】','2':'【A4〜C6】','3':'【A5〜C7】'};
+[-1,0,1,2,3].forEach(function(sh){
 var all=loadAll(sh),has=false,j;
 for(j=0;j<N;j++)if(all[j])has=true;
 if(!has)return;
@@ -538,14 +540,18 @@ $('btnModeSong').onclick=function(){setMode('song');};
 function setOct(s){
 if(recording||dead||mode!=='scale')return;
 octShift=s;step=0;
-$('btnOctDown').className=(s===-1?'sm':'sub sm');
+$('btnOctM1').className=(s===-1?'sm':'sub sm');
 $('btnOctNorm').className=(s===0?'sm':'sub sm');
-$('btnOctUp').className=(s===1?'sm':'sub sm');
+$('btnOctP1').className=(s===1?'sm':'sub sm');
+$('btnOctP2').className=(s===2?'sm':'sub sm');
+$('btnOctP3').className=(s===3?'sm':'sub sm');
 render();
 }
-$('btnOctDown').onclick=function(){setOct(-1);};
+$('btnOctM1').onclick=function(){setOct(-1);};
 $('btnOctNorm').onclick=function(){setOct(0);};
-$('btnOctUp').onclick=function(){setOct(1);};
+$('btnOctP1').onclick=function(){setOct(1);};
+$('btnOctP2').onclick=function(){setOct(2);};
+$('btnOctP3').onclick=function(){setOct(3);};
 
 /* ---------- イベント ---------- */
 $('btnTone').onclick=playTone;
